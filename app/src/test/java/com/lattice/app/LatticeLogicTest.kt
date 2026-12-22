@@ -4,6 +4,7 @@ import com.lattice.app.data.DemoWorkspace
 import com.lattice.app.data.WorkspaceStore
 import com.lattice.app.domain.Analysis
 import com.lattice.app.domain.Claim
+import com.lattice.app.domain.Emphasis
 import com.lattice.app.domain.GraphLayout
 import com.lattice.app.domain.Hypothesis
 import com.lattice.app.domain.Relation
@@ -90,6 +91,44 @@ class LatticeLogicTest {
         store.save(ws)
         assertEquals(listOf("demo-riverton"), store.list())
         assertEquals(ws, store.load("demo-riverton"))
+        dir.deleteRecursively()
+    }
+
+    @Test fun focusEmphasisesHypothesisEvidence() {
+        val h = demo.hypotheses.first { it.id == "h0" }
+        assertEquals(Emphasis.IN_FOCUS, Emphasis.nodeScale(demo, "s2-c0", null, "h0"), 0f)
+        assertEquals(Emphasis.OUT_OF_FOCUS, Emphasis.nodeScale(demo, "s4-c0", null, "h0"), 0f)
+        assertEquals(1f, Emphasis.nodeScale(demo, "s4-c0", null, null), 0f)
+        assertTrue(h.supportingClaimIds.isNotEmpty())
+    }
+
+    @Test fun selectionBeatsFocus() {
+        assertEquals(Emphasis.SELECTED, Emphasis.nodeScale(demo, "s4-c0", "s4-c0", "h0"), 0f)
+        // s1-c1 contradicts s4-c0, so it is a neighbour even though h0 doesn't cite it.
+        assertEquals(Emphasis.NEIGHBOUR, Emphasis.nodeScale(demo, "s1-c1", "s4-c0", "h0"), 0f)
+    }
+
+    @Test fun activityLogKeepsNewestTwoHundred() {
+        var ws = demo
+        repeat(250) { ws = ws.log("agent", "step $it", now = it.toLong()) }
+        assertEquals(200, ws.activity.size)
+        assertEquals("step 249", ws.activity.last().action)
+    }
+
+    @Test fun ratingASourceDownShiftsTheBalance() {
+        val h0 = demo.hypotheses.first { it.id == "h0" }
+        val before = Analysis.hypothesisScore(demo, h0)
+        val distrustStudy = demo.copy(sources = demo.sources.map { if (it.id == "s2") it.copy(reliability = 0.1) else it })
+        assertTrue(Analysis.hypothesisScore(distrustStudy, h0) < before)
+    }
+
+    @Test fun oldSavedWorkspacesWithoutNewFieldsStillLoad() {
+        val dir = Files.createTempDirectory("lattice").toFile()
+        java.io.File(dir, "old.json").writeText(
+            """{"id":"old","title":"t","question":"q","sources":[{"id":"a","title":"A","text":"x"}]}""")
+        val ws = WorkspaceStore(dir).load("old")!!
+        assertEquals("", ws.sources.single().url)
+        assertTrue(ws.activity.isEmpty())
         dir.deleteRecursively()
     }
 

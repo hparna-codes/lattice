@@ -1,5 +1,6 @@
 package com.lattice.app.content
 
+import com.lattice.app.domain.Emphasis
 import com.lattice.app.domain.RelationType
 import com.lattice.app.domain.Vec3
 import com.lattice.app.domain.Workspace
@@ -59,11 +60,13 @@ class EvidenceUniverse {
         }
     }
 
-    /** Highlight the selected claim and its neighbours; dim nothing (keeps context visible). */
-    fun select(ws: Workspace, claimId: String?) {
-        val related = claimId?.let { id -> ws.relationsOf(id).flatMap { listOf(it.fromClaimId, it.toClaimId) }.toSet() } ?: emptySet()
+    /**
+     * Emphasis: the selected claim is largest, its neighbours grow; with a focused hypothesis,
+     * its evidence grows and everything else shrinks back so the argument stands out in space.
+     */
+    fun select(ws: Workspace, claimId: String?, focusedHypothesisId: String? = null) {
         for ((id, e) in claimEntities) {
-            val s = when (id) { claimId -> 1.9f; in related -> 1.35f; else -> 1f }
+            val s = Emphasis.nodeScale(ws, id, claimId, focusedHypothesisId)
             e.components[TransformComponent::class.java]?.setScaleVector(Vector3(s, s, s))
         }
     }

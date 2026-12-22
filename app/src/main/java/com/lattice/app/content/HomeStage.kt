@@ -63,7 +63,9 @@ fun HomeStage() {
     DisposableEffect(universe) { onDispose { universe.close() } }
     LaunchedEffect(controller) { controller.start() }
     LaunchedEffect(state.workspace, state.positions) { universe.build(state.workspace, state.positions) }
-    LaunchedEffect(state.selectedClaimId, state.positions) { universe.select(state.workspace, state.selectedClaimId) }
+    LaunchedEffect(state.workspace, state.selectedClaimId, state.focusedHypothesisId, state.positions) {
+        universe.select(state.workspace, state.selectedClaimId, state.focusedHypothesisId)
+    }
 
     val leftSize = panelSize(560.dp, 760.dp)
     val rightSize = panelSize(520.dp, 640.dp)
@@ -112,14 +114,26 @@ private fun InvestigationPanel(state: InvestigationUiState, c: InvestigationCont
             Text("Hypotheses", style = PicoTheme.typography.titleMedium, color = PicoTheme.colorScheme.labelPrimary)
             for (h in ws.hypotheses) {
                 val score = Analysis.hypothesisScore(ws, h)
+                val focused = state.focusedHypothesisId == h.id
                 Text(h.statement, color = PicoTheme.colorScheme.labelPrimary)
                 ScoreBar(score)
-                Text("Evidence balance: %+.2f".format(score), color = PicoTheme.colorScheme.labelSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Evidence balance: %+.2f".format(score), color = PicoTheme.colorScheme.labelSecondary)
+                    Button(onClick = { c.focusHypothesis(h.id) }) { Text(if (focused) "Unfocus" else "Focus") }
+                }
             }
             Text("Missing evidence", style = PicoTheme.typography.titleMedium, color = PicoTheme.colorScheme.labelPrimary)
-            for (g in ws.gaps) {
+            for ((i, g) in ws.gaps.withIndex()) {
                 Text("• ${g.description}", color = PicoTheme.colorScheme.labelPrimary)
                 if (g.suggestedSearch.isNotBlank()) Text("  Search: ${g.suggestedSearch}", color = PicoTheme.colorScheme.labelSecondary)
+                Button(onClick = { c.researchGap(i) }, enabled = !state.agentBusy && state.aiAvailable) { Text("Research this") }
+            }
+            Text("Activity", style = PicoTheme.typography.titleMedium, color = PicoTheme.colorScheme.labelPrimary)
+            if (ws.activity.isEmpty()) Text("No actions yet.", color = PicoTheme.colorScheme.labelSecondary)
+            for (e in ws.activity.takeLast(8).asReversed()) {
+                val who = if (e.actor == "agent") "Agent" else "You"
+                val detail = if (e.detail.isNotBlank()) " · ${e.detail.take(80)}" else ""
+                Text("$who: ${e.action}$detail", color = PicoTheme.colorScheme.labelSecondary)
             }
         }
         if (state.agentBusy) Text("Agent: ${state.agentStep}", color = PicoTheme.colorScheme.labelPrimary)
@@ -158,7 +172,16 @@ private fun InspectorPanel(state: InvestigationUiState, c: InvestigationControll
             Text(claim.text, style = PicoTheme.typography.titleMedium, color = PicoTheme.colorScheme.labelPrimary)
             Text("“${claim.quote}”", color = PicoTheme.colorScheme.labelSecondary)
             Text("${src?.title ?: "Unknown"} · ${src?.author ?: ""} · ${src?.date ?: ""}", color = PicoTheme.colorScheme.labelSecondary)
+            if (!src?.url.isNullOrBlank()) Text(src!!.url, color = PicoTheme.colorScheme.labelSecondary)
             Text("Weight: %.2f (source reliability × confidence)".format(Analysis.weight(ws, claim.id)), color = PicoTheme.colorScheme.labelSecondary)
+            if (src != null) {
+                Text("How reliable is this source? (now %.1f)".format(src.reliability), color = PicoTheme.colorScheme.labelPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { c.rateSource(src.id, 0.2) }) { Text("Low") }
+                    Button(onClick = { c.rateSource(src.id, 0.5) }) { Text("Medium") }
+                    Button(onClick = { c.rateSource(src.id, 0.85) }) { Text("High") }
+                }
+            }
             for (r in ws.relationsOf(claim.id)) {
                 val otherId = if (r.fromClaimId == claim.id) r.toClaimId else r.fromClaimId
                 val other = ws.claim(otherId) ?: continue

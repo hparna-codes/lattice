@@ -12,7 +12,7 @@
 - domain/GraphLayout.kt - deterministic force-directed 3D layout; contradictions held further apart than supports; pinned positions respected.
 - ai/ClaudeAnalyst.kt - Claude (claude-opus-5-5) via anthropic-java beta Messages API, JSON-schema structured outputs, server-side refusal fallbacks. Quotes verified against source text; unknown ids dropped.
 - data/WorkspaceStore.kt - atomic JSON save/load in app files dir. data/DemoWorkspace.kt - offline fictional demo investigation.
-- content/InvestigationController.kt - agent actions (Run agent, Find gaps), state flow. content/EvidenceUniverse.kt - ECS entities. content/HomeStage.kt - Stage layout + panels.
+- content/InvestigationController.kt - agent actions (Run agent, Find gaps, Research a gap via web_search + web_fetch), source rating, hypothesis focus, activity log. content/EvidenceUniverse.kt - ECS entities. content/HomeStage.kt - Stage layout + panels.
 
 **Rules:** all 2D UI is SpatialUI inside PicoTheme; no Material/Material3. Stage coordinates are floor-origin meters (+Y up): keep content around y~1.4-1.6.
 **API key:** put `anthropic.api.key=...` in local.properties (gitignored). Without it the app runs the offline demo and the agent buttons explain how to enable AI. Never publish an APK built with a real key.

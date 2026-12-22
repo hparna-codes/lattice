@@ -5,6 +5,9 @@ import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.core.JsonValue
 import com.anthropic.models.beta.AnthropicBeta
 import com.anthropic.models.beta.messages.BetaJsonOutputFormat
+import com.anthropic.models.beta.messages.BetaMessage
+import com.anthropic.models.beta.messages.BetaWebFetchTool20260318
+import com.anthropic.models.beta.messages.BetaWebSearchTool20260318
 import com.anthropic.models.beta.messages.BetaOutputConfig
 import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.MessageCreateParams
@@ -100,6 +103,56 @@ class ClaudeAnalyst(apiKey: String) {
         return hyps to gaps
     }
 
+    /**
+     * Research one evidence gap on the web. Claude searches and fetches pages; only text the
+     * web_fetch tool actually returned becomes a [Source], so new claims stay grounded in real pages
+     * (claims are then quote-verified against that text by [extractClaims]).
+     */
+    suspend fun researchGap(gap: EvidenceGap, question: String, existingUrls: Set<String>, idPrefix: String): List<Source> =
+        withContext(Dispatchers.IO) {
+            val base = MessageCreateParams.builder()
+                .model("claude-opus-5-5")
+                .maxTokens(16000L)
+                .system("You are a research assistant for an investigation. Find credible, primary or well-sourced " +
+                    "pages that address the evidence gap. Prefer official records, studies and reputable reporting. " +
+                    "Use web search, then fetch the 1-2 best pages in full. Do not fetch pages already in the investigation.")
+                .addTool(BetaWebSearchTool20260318.builder().maxUses(3L).build())
+                .addTool(BetaWebFetchTool20260318.builder().maxUses(2L).build())
+                .fallbacksDefault()
+                .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
+            val userTurn = "Investigation question: $question\nEvidence gap: ${gap.description}\n" +
+                "Suggested search: ${gap.suggestedSearch}\nAlready have: ${existingUrls.joinToString().ifEmpty { "none" }}"
+            val history = mutableListOf<BetaMessage>()
+            val fetched = mutableListOf<Source>()
+            // Server tools can pause a long turn; resume by sending the paused reply back unchanged.
+            for (round in 0 until 4) {
+                val params = base.build().toBuilder().apply {
+                    addUserMessage(userTurn)
+                    history.forEach { addMessage(it) }
+                }.build()
+                val msg = try { client.beta().messages().create(params) } catch (e: Exception) {
+                    throw AnalystException("Web research failed: ${e.message}")
+                }
+                if (msg.stopReason().orElse(null) == BetaStopReason.REFUSAL) throw AnalystException("Claude declined this research.")
+                for (block in msg.content()) {
+                    val page = block.webFetchToolResult().orElse(null)?.content()?.betaWebFetchBlock()?.orElse(null) ?: continue
+                    val text = page.content().source().text().orElse(null)?.data()?.trim().orEmpty()
+                    if (text.length < 200 || page.url() in existingUrls || fetched.any { it.url == page.url() }) continue
+                    fetched += Source(
+                        id = "$idPrefix${fetched.size}",
+                        title = page.content().title().orElse(page.url()),
+                        author = java.net.URI(page.url()).host ?: "",
+                        text = text.take(MAX_SOURCE_CHARS),
+                        url = page.url(),
+                        reliability = 0.5, // unknown until the investigator rates it
+                    )
+                }
+                if (msg.stopReason().orElse(null) != BetaStopReason.PAUSE_TURN) break
+                history += msg
+            }
+            fetched
+        }
+
     private suspend inline fun <reified T> ask(system: String, user: String, schema: Map<String, Any>): T =
         withContext(Dispatchers.IO) {
             val params = MessageCreateParams.builder()
@@ -131,6 +184,8 @@ class ClaudeAnalyst(apiKey: String) {
                 throw AnalystException("Could not read Claude's answer: ${e.message}")
             }
         }
+
+    companion object { const val MAX_SOURCE_CHARS = 20_000 }
 
     // ---- Tiny JSON-schema builders (strict: every field required, no extras) ----
     private fun str() = mapOf("type" to "string")

@@ -7,6 +7,8 @@ data class Source(
     val author: String = "",
     val date: String = "",
     val text: String,
+    /** Where it came from, when fetched from the web by the agent. */
+    val url: String = "",
     /** 0..1, how much the investigator trusts this source. */
     val reliability: Double = 0.5,
 )
@@ -48,6 +50,9 @@ data class EvidenceGap(
     val suggestedSearch: String = "",
 )
 
+/** One step in the audit trail. [actor] is "agent" or "user". */
+data class ActivityEntry(val timeMillis: Long, val actor: String, val action: String, val detail: String = "")
+
 /** 3D position in meters, relative to the evidence universe's center. */
 data class Vec3(val x: Float, val y: Float, val z: Float) {
     operator fun plus(o: Vec3) = Vec3(x + o.x, y + o.y, z + o.z)
@@ -70,10 +75,15 @@ data class Workspace(
     val gaps: List<EvidenceGap> = emptyList(),
     /** Claim id -> pinned position, kept between sessions so the space stays familiar. */
     val positions: Map<String, Vec3> = emptyMap(),
+    /** What the agent and the user did, newest last: the investigation's audit trail. */
+    val activity: List<ActivityEntry> = emptyList(),
     val version: Int = 1,
 ) {
     fun claim(id: String) = claims.firstOrNull { it.id == id }
     fun source(id: String) = sources.firstOrNull { it.id == id }
+    fun log(actor: String, action: String, detail: String = "", now: Long = System.currentTimeMillis()) =
+        copy(activity = (activity + ActivityEntry(now, actor, action, detail)).takeLast(200))
+
     fun relationsOf(claimId: String) =
         relations.filter { it.fromClaimId == claimId || it.toClaimId == claimId }
 }
